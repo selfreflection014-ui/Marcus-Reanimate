@@ -1,0 +1,1722 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local playerScripts = player:WaitForChild("PlayerScripts")
+
+local Config = {
+	GuiName = "Reanimate",
+	ImageUrl = "https://raw.githubusercontent.com/selfreflection014-ui/Image/main/Image/CringeIcon.png",
+	ImagePath = "Marcus UI/Asset/Image/CringeIcon.png",
+	ChangelogUrl = "https://raw.githubusercontent.com/selfreflection014-ui/Marcus-Reanimate/refs/heads/main/Log/Krystal%20Dance",
+	ScriptUrls = {
+		"https://raw.githubusercontent.com/selfreflection014-ui/Marcus-Reanimate/refs/heads/main/Scripts/Krystal%20Dance%20V2.txt",
+		"https://raw.githubusercontent.com/selfreflection014-ui/Marcus-Reanimate/refs/heads/main/Scripts/Krystal%20Dance.txt",
+	},
+	FolderChain = {
+		"Marcus UI",
+		"Marcus UI/Asset",
+		"Marcus UI/Asset/Image",
+	},
+	EightColorBase = {
+		{ label = "Black", color = Color3.fromRGB(0, 0, 0) },
+		{ label = "Red", color = Color3.fromRGB(255, 0, 0) },
+		{ label = "Green", color = Color3.fromRGB(0, 255, 0) },
+		{ label = "Blue", color = Color3.fromRGB(0, 0, 255) },
+		{ label = "Yellow", color = Color3.fromRGB(255, 255, 0) },
+		{ label = "Cyan", color = Color3.fromRGB(0, 255, 255) },
+		{ label = "Magenta", color = Color3.fromRGB(255, 0, 255) },
+		{ label = "White", color = Color3.fromRGB(255, 255, 255) },
+	},
+	UIStyles = {
+		{
+			name = "UI: Default",
+			key = "default",
+			useEightColor = true,
+			palette8 = {
+				outline = 4, 
+				guiColor = 1, 
+				textColor = 8, 
+				buttonInactive = 1, 
+			},
+		},
+		{
+			name = "UI: RGB",
+			key = "rgb",
+			useEightColor = false,
+			rgbSpeed = 10,
+			palette8 = {
+				guiColor = 1, 
+				buttonInactive = 1, 
+			},
+		},
+		{
+			name = "UI: Blossom",
+			key = "blossom",
+			useEightColor = false,
+			outlineColor = Color3.fromRGB(255, 182, 193),
+			panelColor = Color3.fromRGB(48, 24, 34),
+			buttonInactiveColor = Color3.fromRGB(110, 56, 76),
+			textColor = Color3.fromRGB(255, 232, 238),
+		},
+	},
+	ReanimateModes = {
+		{ name = "Default", disableRoot = false },
+		{ name = "HRP to HRP", disableRoot = false },
+	},
+	MoveSources = {
+		{ name = "Use: PlayerModule", key = "playermodule" },
+		{ name = "Use: CFrame", key = "cframe" },
+	},
+	TrailModes = {
+		{ name = "Effect: None" },
+		{ name = "Effect: Ghost" },
+		{ name = "Effect: Running" },
+	},
+	StayAfterRespawnModes = {
+		{ name = "Stay after respawn: False", value = false },
+		{ name = "Stay after respawn: True", value = true },
+	},
+	BodyPartNames = {
+		HumanoidRootPart = true,
+		Head = true,
+		Torso = true,
+		UpperTorso = true,
+		LowerTorso = true,
+		["Left Arm"] = true,
+		["Right Arm"] = true,
+		["Left Leg"] = true,
+		["Right Leg"] = true,
+		LeftUpperArm = true,
+		LeftLowerArm = true,
+		LeftHand = true,
+		RightUpperArm = true,
+		RightLowerArm = true,
+		RightHand = true,
+		LeftUpperLeg = true,
+		LeftLowerLeg = true,
+		LeftFoot = true,
+		RightUpperLeg = true,
+		RightLowerLeg = true,
+		RightFoot = true,
+	},
+	Default = {
+		uiStyle = 1,
+		mode = 1,
+		moveSource = 1,
+		trail = 1,
+		stayAfterRespawn = 1,
+	},
+}
+
+local function buildEightColorList(prefix)
+	local list = {}
+	for _, entry in ipairs(Config.EightColorBase) do
+		table.insert(list, {
+			name = prefix .. ": " .. entry.label,
+			color = entry.color,
+		})
+	end
+	return list
+end
+
+local function buildPalette()
+	return {
+		outline = buildEightColorList("Outline"),
+		guiColor = buildEightColorList("UI"),
+		textColor = buildEightColorList("Text"),
+		buttonInactive = buildEightColorList("Button (Inactive)"),
+	}
+end
+
+local ActivePalette = buildPalette()
+
+local State = {
+	reanimated = false,
+	uiDestroyed = false,
+	rgbClock = 0,
+	character = nil,
+	humanoid = nil,
+	rootPart = nil,
+	animateScript = nil,
+	cloneCharacter = nil,
+	cloneHumanoid = nil,
+	cloneRootPart = nil,
+	hiddenAccessories = {},
+	checkedAccessories = false,
+	cachedChangelog = nil,
+	cachedImageAsset = nil,
+	selectedScriptIndex = nil,
+	lastPointerPos = Vector2.new(300, 200),
+	selection = {
+		uiStyle = Config.Default.uiStyle,
+		mode = Config.Default.mode,
+		moveSource = Config.Default.moveSource,
+		trail = Config.Default.trail,
+		stayAfterRespawn = Config.Default.stayAfterRespawn,
+	},
+	savedRig = {
+		motors = {},
+		collisions = {},
+		massless = {},
+		transparencies = {},
+		reanimateObjs = {},
+		autoRotate = nil,
+		platformStand = nil,
+		walkSpeed = nil,
+		jumpPower = nil,
+		jumpHeight = nil,
+		useJumpPower = nil,
+		animateDisabled = nil,
+	},
+	connections = {
+		character = {},
+		ui = {},
+		reaniHB = nil,
+		uiHB = nil,
+		moveRender = nil,
+	},
+}
+
+local controls = nil
+local function refreshControls()
+	pcall(function()
+		local playerModuleScript = playerScripts:FindFirstChild("PlayerModule")
+		if playerModuleScript and playerModuleScript:IsA("ModuleScript") then
+			local PlayerModule = require(playerModuleScript)
+			if PlayerModule and type(PlayerModule.GetControls) == "function" then
+				controls = PlayerModule:GetControls()
+			end
+		else
+			controls = nil
+		end
+	end)
+end
+refreshControls()
+
+local function cycleIndex(current, total, delta)
+	return ((current - 1 + delta) % total) + 1
+end
+
+local function disconnectList(list)
+	for _, conn in ipairs(list) do
+		if conn and typeof(conn) == "RBXScriptConnection" then
+			conn:Disconnect()
+		end
+	end
+	table.clear(list)
+end
+
+local function disconnectSingle(key)
+	local conn = State.connections[key]
+	if conn and typeof(conn) == "RBXScriptConnection" then
+		conn:Disconnect()
+	end
+	State.connections[key] = nil
+end
+
+local function formatScriptTitleFromUrl(url)
+	local afterMain = string.match(url, "main/(.+)$") or url
+	return string.gsub(afterMain, "%%20", " ")
+end
+
+local function isStayAfterRespawnEnabled()
+	local mode = Config.StayAfterRespawnModes[State.selection.stayAfterRespawn]
+	return mode and mode.value == true
+end
+
+local function getActiveUIStyle()
+	return Config.UIStyles[State.selection.uiStyle] or Config.UIStyles[1]
+end
+
+local function getEightColor(category)
+	local style = getActiveUIStyle()
+	local idx = (style.palette8 and style.palette8[category]) or 1
+	local list = ActivePalette[category]
+	return (list and (list[idx] or list[1]) and (list[idx] or list[1]).color) or Color3.new(1, 1, 1)
+end
+
+local function getPanelColor()
+	local style = getActiveUIStyle()
+	if style.useEightColor or (style.palette8 and style.palette8.guiColor) then
+		return getEightColor("guiColor")
+	end
+	return style.panelColor or Color3.fromRGB(27, 29, 38)
+end
+
+local function getTextColor()
+	local style = getActiveUIStyle()
+	if style.useEightColor or (style.palette8 and style.palette8.textColor) then
+		return getEightColor("textColor")
+	end
+	return style.textColor or Color3.fromRGB(245, 245, 250)
+end
+
+local function getButtonInactiveColor()
+	local style = getActiveUIStyle()
+	if style.useEightColor or (style.palette8 and style.palette8.buttonInactive) then
+		return getEightColor("buttonInactive")
+	end
+	return style.buttonInactiveColor or Color3.fromRGB(49, 52, 66)
+end
+
+local function getCurrentOutlineColor()
+	local style = getActiveUIStyle()
+	if style.key == "rgb" then
+		local hue = (State.rgbClock * (style.rgbSpeed or 10) * 0.1) % 1
+		return Color3.fromHSV(hue, 1, 1)
+	elseif style.useEightColor or (style.palette8 and style.palette8.outline) then
+		return getEightColor("outline")
+	end
+	return style.outlineColor or Color3.fromRGB(90, 95, 120)
+end
+
+local function getButtonActiveColor()
+	return getCurrentOutlineColor()
+end
+
+local function getCFrameMoveVector()
+	if UserInputService:GetFocusedTextBox() then
+		return Vector3.zero
+	end
+
+	local forward = 0
+	local right = 0
+
+	if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
+		forward += 1
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then
+		forward -= 1
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then
+		right += 1
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then
+		right -= 1
+	end
+
+	local rawVec = Vector3.new(right, 0, -forward)
+	if rawVec.Magnitude < 1e-4 and State.humanoid and State.humanoid.Parent then
+		local cam = workspace.CurrentCamera
+		local moveDir = State.humanoid.MoveDirection
+		if cam and moveDir.Magnitude > 1e-4 then
+			local camLook = cam.CFrame.LookVector
+			local flatLook = Vector3.new(camLook.X, 0, camLook.Z)
+			if flatLook.Magnitude > 1e-4 then
+				flatLook = flatLook.Unit
+				local camYawCF = CFrame.lookAt(Vector3.zero, flatLook)
+				return camYawCF:VectorToObjectSpace(moveDir)
+			end
+		end
+		return moveDir
+	end
+
+	if rawVec.Magnitude > 1 then
+		rawVec = rawVec.Unit
+	end
+
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return rawVec
+	end
+
+	local camLook = cam.CFrame.LookVector
+	local flatLook = Vector3.new(camLook.X, 0, camLook.Z)
+	if flatLook.Magnitude < 1e-4 then
+		return rawVec
+	end
+	flatLook = flatLook.Unit
+	local flatRight = Vector3.new(flatLook.Z, 0, -flatLook.X).Unit
+
+	local yawBasisCF = CFrame.fromMatrix(Vector3.zero, flatRight, Vector3.yAxis, -flatLook)
+	local worldDir = yawBasisCF:VectorToWorldSpace(rawVec)
+	if worldDir.Magnitude > 1 then
+		worldDir = worldDir.Unit
+	end
+
+	return yawBasisCF:VectorToObjectSpace(worldDir)
+end
+
+local Assets = {}
+local UI = {
+	refs = {},
+	labels = {},
+	managedText = {},
+	scriptToggleButtons = {},
+	activeWarningBox = nil,
+}
+
+function Assets.folderExists(path)
+	if type(isfolder) ~= "function" then return false end
+	local ok, result = pcall(isfolder, path)
+	return ok and result == true
+end
+
+function Assets.fileExists(path)
+	if type(isfile) ~= "function" then return false end
+	local ok, result = pcall(isfile, path)
+	return ok and result == true
+end
+
+function Assets.ensureFolders()
+	if type(makefolder) ~= "function" then return false end
+	local createdAny = false
+	for _, folderPath in ipairs(Config.FolderChain) do
+		if not Assets.folderExists(folderPath) then
+			createdAny = true
+			pcall(makefolder, folderPath)
+		end
+	end
+	return createdAny
+end
+
+function Assets.getAssetUri(filePath)
+	if not Assets.fileExists(filePath) or type(getcustomasset) ~= "function" then
+		return ""
+	end
+	local ok, uri = pcall(getcustomasset, filePath)
+	return (ok and type(uri) == "string" and #uri > 0) and uri or ""
+end
+
+function Assets.downloadFile(url, filePath)
+	Assets.ensureFolders()
+	if type(writefile) ~= "function" then return false end
+	local okHttp, body = pcall(function()
+		return game:HttpGet(url)
+	end)
+	if not okHttp or type(body) ~= "string" or #body == 0 then
+		return false
+	end
+	local okWrite = pcall(writefile, filePath, body)
+	return okWrite and Assets.fileExists(filePath)
+end
+
+function Assets.loadChangelog()
+	if State.cachedChangelog then
+		return State.cachedChangelog
+	end
+	local ok, body = pcall(function()
+		return game:HttpGet(Config.ChangelogUrl)
+	end)
+	if ok and type(body) == "string" and #body > 0 then
+		State.cachedChangelog = body
+		return body
+	end
+	return "- Placeholder"
+end
+
+function Assets.fetchScriptCode(url)
+	local ok, body = pcall(function()
+		return game:HttpGet(url)
+	end)
+	if ok and type(body) == "string" and #body > 0 then
+		return body
+	end
+	return nil
+end
+
+local function createStartupBar()
+	playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui")
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "StartupBarGui"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+	gui.Parent = playerGui
+
+	local container = Instance.new("Frame")
+	container.Name = "StartupBarContainer"
+	container.AnchorPoint = Vector2.new(0.5, 0.5)
+	container.Position = UDim2.fromScale(0.5, 0.5)
+	container.Size = UDim2.new(1, 0, 0, 0)
+	container.BackgroundTransparency = 1
+	container.ClipsDescendants = true
+	container.BorderSizePixel = 0
+	container.ZIndex = 50
+	container.Parent = gui
+
+	local statusLabel = Instance.new("TextLabel")
+	statusLabel.Name = "Downloading"
+	statusLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	statusLabel.Position = UDim2.fromScale(0.5, 0.5)
+	statusLabel.Size = UDim2.fromScale(1, 1)
+	statusLabel.BackgroundColor3 = Color3.new(0, 0, 0)
+	statusLabel.BackgroundTransparency = 0.2
+	statusLabel.ClipsDescendants = true
+	statusLabel.BorderSizePixel = 0
+	statusLabel.TextColor3 = Color3.new(1, 1, 1)
+	statusLabel.TextSize = 20
+	statusLabel.FontFace = Font.fromEnum(Enum.Font.SourceSans)
+	statusLabel.FontFace.Style = Enum.FontStyle.Italic
+	statusLabel.Text = "Checking folder..."
+	statusLabel.ZIndex = 51
+	statusLabel.Parent = container
+
+	return gui, container, statusLabel
+end
+
+local function runStartupFlow()
+	local gui, container, statusLabel = createStartupBar()
+
+	local expand = TweenService:Create(
+		container,
+		TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = UDim2.new(1, 0, 0, 44) }
+	)
+	expand:Play()
+	expand.Completed:Wait()
+
+	local hasAllFolders = true
+	for _, folderPath in ipairs(Config.FolderChain) do
+		if not Assets.folderExists(folderPath) then
+			hasAllFolders = false
+			break
+		end
+	end
+
+	if hasAllFolders and Assets.fileExists(Config.ImagePath) then
+		State.cachedImageAsset = Assets.getAssetUri(Config.ImagePath)
+		UI.build()
+
+		local collapse = TweenService:Create(
+			container,
+			TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+			{ Size = UDim2.new(1, 0, 0, 0) }
+		)
+		collapse:Play()
+		collapse.Completed:Wait()
+		gui:Destroy()
+		return
+	end
+
+	Assets.ensureFolders()
+
+	if not Assets.fileExists(Config.ImagePath) then
+		statusLabel.Text = "Downloading... (0/1)"
+		local downloaded = Assets.downloadFile(Config.ImageUrl, Config.ImagePath) and 1 or 0
+		statusLabel.Text = "Downloading... (" .. downloaded .. "/1)"
+		task.wait(0.25)
+	end
+	State.cachedImageAsset = Assets.getAssetUri(Config.ImagePath)
+
+	statusLabel.Text = "Get change log..."
+	State.cachedChangelog = Assets.loadChangelog()
+	task.wait(0.2)
+
+	statusLabel.Text = "Done :)"
+	task.wait(0.35)
+
+	UI.build()
+
+	local collapse = TweenService:Create(
+		container,
+		TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{ Size = UDim2.new(1, 0, 0, 0) }
+	)
+	collapse:Play()
+	collapse.Completed:Wait()
+	gui:Destroy()
+end
+
+local Reanimate = {}
+
+local function isCloneBodyPart(part)
+	return part:IsA("BasePart")
+		and Config.BodyPartNames[part.Name] == true
+		and part.Parent == State.cloneCharacter
+end
+
+local function stopAnimations()
+	if not State.humanoid then return end
+	local animator = State.humanoid:FindFirstChildOfClass("Animator")
+	if not animator then return end
+	for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+		track:Stop(0)
+	end
+end
+
+local function setAnimateDisabled(disabled)
+	if disabled then
+		if not State.character then return end
+		local scriptObj = State.character:FindFirstChild("Animate")
+		if scriptObj and (scriptObj:IsA("LocalScript") or scriptObj:IsA("Script")) then
+			State.animateScript = scriptObj
+			State.savedRig.animateDisabled = scriptObj.Disabled
+			scriptObj.Disabled = true
+		else
+			State.animateScript = nil
+			State.savedRig.animateDisabled = nil
+		end
+	else
+		if State.animateScript and State.animateScript.Parent and State.savedRig.animateDisabled ~= nil then
+			State.animateScript.Disabled = State.savedRig.animateDisabled
+		end
+		State.animateScript = nil
+		State.savedRig.animateDisabled = nil
+	end
+end
+
+local function destroyList(list)
+	for _, obj in ipairs(list) do
+		if obj and obj.Parent then
+			obj:Destroy()
+		end
+	end
+	table.clear(list)
+end
+
+function Reanimate.clearObjects()
+	disconnectSingle("reaniHB")
+	destroyList(State.savedRig.reanimateObjs)
+
+	if State.cloneCharacter and State.cloneCharacter.Parent then
+		State.cloneCharacter:Destroy()
+	end
+	State.cloneCharacter = nil
+	State.cloneHumanoid = nil
+	State.cloneRootPart = nil
+	table.clear(State.hiddenAccessories)
+	State.checkedAccessories = false
+end
+
+function Reanimate.restoreCharacter()
+	Reanimate.clearObjects()
+
+	for motor, wasEnabled in pairs(State.savedRig.motors) do
+		if motor and motor.Parent then
+			motor.Enabled = wasEnabled
+		end
+	end
+	for part, wasCollidable in pairs(State.savedRig.collisions) do
+		if part and part.Parent then
+			part.CanCollide = wasCollidable
+		end
+	end
+	for part, wasMassless in pairs(State.savedRig.massless) do
+		if part and part.Parent then
+			part.Massless = wasMassless
+		end
+	end
+	for part, origTransparency in pairs(State.savedRig.transparencies) do
+		if part and part.Parent then
+			part.Transparency = origTransparency
+		end
+	end
+
+	table.clear(State.savedRig.motors)
+	table.clear(State.savedRig.collisions)
+	table.clear(State.savedRig.massless)
+	table.clear(State.savedRig.transparencies)
+
+	State.reanimated = false
+
+	local hum = State.humanoid
+	if hum and hum.Parent and hum.Health > 0 then
+		hum.PlatformStand = State.savedRig.platformStand or false
+		hum.Sit = false
+		hum.AutoRotate = State.savedRig.autoRotate ~= nil and State.savedRig.autoRotate or true
+		hum.WalkSpeed = State.savedRig.walkSpeed or 16
+		hum.UseJumpPower = State.savedRig.useJumpPower ~= nil and State.savedRig.useJumpPower or true
+		hum.JumpPower = State.savedRig.jumpPower or 50
+		hum.JumpHeight = State.savedRig.jumpHeight or 7.2
+
+		hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+		setAnimateDisabled(false)
+
+		task.defer(function()
+			if hum and hum.Parent and hum.Health > 0 and not State.reanimated then
+				hum.PlatformStand = false
+				hum:ChangeState(Enum.HumanoidStateType.Running)
+			end
+		end)
+	else
+		setAnimateDisabled(false)
+	end
+
+	State.savedRig.autoRotate = nil
+	State.savedRig.platformStand = nil
+	State.savedRig.walkSpeed = nil
+	State.savedRig.jumpPower = nil
+	State.savedRig.jumpHeight = nil
+	State.savedRig.useJumpPower = nil
+
+	UI.refreshButtons()
+end
+
+local function createAlignConstraintsForPair(part, targetPart)
+	part.CFrame = targetPart.CFrame
+	part.AssemblyLinearVelocity = Vector3.zero
+	part.AssemblyAngularVelocity = Vector3.zero
+
+	local att0 = Instance.new("Attachment")
+	att0.Name = "ReanimateAlignAtt0"
+	att0.Parent = part
+
+	local att1 = Instance.new("Attachment")
+	att1.Name = "ReanimateAlignAtt1"
+	att1.Parent = targetPart
+
+	local alignPos = Instance.new("AlignPosition")
+	alignPos.Name = "ReanimateAlignPosition"
+	alignPos.Attachment0 = att0
+	alignPos.Attachment1 = att1
+	alignPos.RigidityEnabled = true
+	alignPos.Responsiveness = 200
+	alignPos.MaxForce = math.huge
+	alignPos.MaxVelocity = math.huge
+	alignPos.ApplyAtCenterOfMass = true
+	alignPos.Parent = part
+
+	local alignOri = Instance.new("AlignOrientation")
+	alignOri.Name = "ReanimateAlignOrientation"
+	alignOri.Attachment0 = att0
+	alignOri.Attachment1 = att1
+	alignOri.RigidityEnabled = true
+	alignOri.Responsiveness = 200
+	alignOri.MaxTorque = math.huge
+	alignOri.MaxAngularVelocity = math.huge
+	alignOri.Parent = part
+
+	table.insert(State.savedRig.reanimateObjs, att0)
+	table.insert(State.savedRig.reanimateObjs, att1)
+	table.insert(State.savedRig.reanimateObjs, alignPos)
+	table.insert(State.savedRig.reanimateObjs, alignOri)
+end
+
+local function createRopeForMotor(motor)
+	local att0 = Instance.new("Attachment")
+	att0.Name = "ReanimateAttachment0"
+	att0.CFrame = motor.C0
+	att0.Parent = motor.Part0
+
+	local att1 = Instance.new("Attachment")
+	att1.Name = "ReanimateAttachment1"
+	att1.CFrame = motor.C1
+	att1.Parent = motor.Part1
+
+	local rope = Instance.new("RopeConstraint")
+	rope.Name = " "
+	rope.Attachment0 = att0
+	rope.Attachment1 = att1
+	rope.Length = (att0.WorldPosition - att1.WorldPosition).Magnitude
+	rope.Visible = false
+	rope.Parent = motor.Parent
+
+	table.insert(State.savedRig.reanimateObjs, att0)
+	table.insert(State.savedRig.reanimateObjs, att1)
+	table.insert(State.savedRig.reanimateObjs, rope)
+end
+
+function Reanimate.start()
+	State.character = player.Character or State.character
+	State.humanoid = State.character and State.character:FindFirstChildOfClass("Humanoid")
+	State.rootPart = State.character and State.character:FindFirstChild("HumanoidRootPart")
+
+	if State.uiDestroyed or State.reanimated or not State.character or not State.humanoid or not State.rootPart or State.humanoid.Health <= 0 then
+		return
+	end
+
+	State.reanimated = true
+
+	for _, desc in ipairs(State.character:GetDescendants()) do
+		if desc:IsA("BallSocketConstraint") then
+			desc:Destroy()
+		end
+	end
+
+	State.savedRig.autoRotate = State.humanoid.AutoRotate
+	State.savedRig.platformStand = State.humanoid.PlatformStand
+	State.savedRig.walkSpeed = State.humanoid.WalkSpeed
+	State.savedRig.useJumpPower = State.humanoid.UseJumpPower
+	State.savedRig.jumpPower = State.humanoid.JumpPower
+	State.savedRig.jumpHeight = State.humanoid.JumpHeight
+
+	stopAnimations()
+	setAnimateDisabled(true)
+
+	State.character.Archivable = true
+	local clone = State.character:Clone()
+	State.character.Archivable = false
+
+	State.cloneCharacter = clone
+	State.cloneHumanoid = clone:FindFirstChildOfClass("Humanoid")
+	State.cloneRootPart = clone:FindFirstChild("HumanoidRootPart")
+	clone.Name = "Yourself :)"
+	if State.cloneHumanoid then
+		State.cloneHumanoid.DisplayName = player.DisplayName
+	end
+	clone.Parent = workspace
+
+	for _, desc in ipairs(clone:GetDescendants()) do
+		if isCloneBodyPart(desc) then
+			desc.CastShadow = false
+			State.savedRig.transparencies[desc] = desc.Transparency
+			desc.Transparency = 1
+		elseif desc:IsA("Decal") then
+			desc.Transparency = 1
+		end
+	end
+
+	task.delay(0.1, function()
+		if not State.reanimated or not State.cloneCharacter or not State.cloneCharacter.Parent then
+			return
+		end
+		for _, child in ipairs(State.cloneCharacter:GetChildren()) do
+			if child:IsA("Accessory") then
+				State.hiddenAccessories[child] = true
+				for _, desc in ipairs(child:GetDescendants()) do
+					if desc:IsA("BasePart") then
+						desc.Transparency = 1
+					end
+				end
+			end
+		end
+		State.checkedAccessories = true
+	end)
+
+	local modeConfig = Config.ReanimateModes[State.selection.mode]
+	for _, obj in ipairs(State.character:GetDescendants()) do
+		if obj:IsA("BasePart") then
+			State.savedRig.collisions[obj] = obj.CanCollide
+			obj.CanCollide = false
+
+			State.savedRig.massless[obj] = obj.Massless
+			obj.Massless = true
+
+			local targetPart = (obj.Name == "HumanoidRootPart" and State.selection.mode == 2)
+				and (clone:FindFirstChild("Torso") or clone:FindFirstChild("LowerTorso"))
+				or clone:FindFirstChild(obj.Name)
+
+			if targetPart and targetPart:IsA("BasePart") then
+				createAlignConstraintsForPair(obj, targetPart)
+			end
+		elseif obj:IsA("Motor6D") and obj.Part0 and obj.Part1 then
+			State.savedRig.motors[obj] = obj.Enabled
+			local isRootMotor = (obj.Name == "RootJoint" or obj.Name == "Root")
+			if not isRootMotor or modeConfig.disableRoot then
+				createRopeForMotor(obj)
+				obj.Enabled = false
+			end
+		end
+	end
+
+	disconnectSingle("reaniHB")
+	State.connections.reaniHB = RunService.Heartbeat:Connect(function()
+		if not State.cloneCharacter or not State.cloneCharacter.Parent then return end
+
+		for _, desc in ipairs(State.cloneCharacter:GetDescendants()) do
+			if isCloneBodyPart(desc) or desc:IsA("Decal") then
+				desc.Transparency = 1
+			elseif desc:IsA("BasePart") and State.checkedAccessories then
+				local acc = desc:FindFirstAncestorOfClass("Accessory")
+				if acc and State.hiddenAccessories[acc] then
+					desc.Transparency = 1
+				end
+			end
+		end
+	end)
+
+	State.humanoid.AutoRotate = false
+	State.humanoid.PlatformStand = true
+	State.humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+
+	if State.selectedScriptIndex and Config.ScriptUrls[State.selectedScriptIndex] then
+		local scriptUrl = Config.ScriptUrls[State.selectedScriptIndex]
+		task.spawn(function()
+			local code = Assets.fetchScriptCode(scriptUrl)
+			if code and type(loadstring) == "function" then
+				local fn, loadErr = loadstring(code)
+				if fn then
+					pcall(fn)
+				else
+					warn("[Script Load Error]:", loadErr)
+				end
+			end
+		end)
+	end
+
+	UI.refreshButtons()
+end
+
+function Reanimate.stop()
+	if not State.reanimated then return end
+	Reanimate.restoreCharacter()
+end
+
+function Reanimate.toggle()
+	if State.reanimated then
+		Reanimate.stop()
+	else
+		if not State.selectedScriptIndex then
+			UI.showNoScriptWarning()
+			return
+		end
+		Reanimate.start()
+	end
+end
+
+local function registerText(obj)
+	if obj and (obj:IsA("TextLabel") or obj:IsA("TextButton")) then
+		if obj.Text ~= ">" and obj.Text ~= "<" and obj.Text ~= "X" then
+			obj.TextColor3 = getTextColor()
+			table.insert(UI.managedText, obj)
+		end
+	end
+end
+
+local function makeButton(parent, name, text, position, size, callback, trackText)
+	local button = Instance.new("TextButton")
+	button.Name = name
+	button.Text = text
+	button.Position = position
+	button.Size = size
+	button.BackgroundColor3 = getButtonInactiveColor()
+	button.BorderSizePixel = 0
+	button.TextColor3 = getTextColor()
+	button.TextSize = 13
+	button.Font = Enum.Font.Gotham
+	button.AutoButtonColor = true
+	button.Active = true
+	button.ZIndex = 2
+	button.Parent = parent
+
+	table.insert(State.connections.ui, button.Activated:Connect(function(inputObject)
+		if inputObject and inputObject.Position then
+			State.lastPointerPos = Vector2.new(inputObject.Position.X, inputObject.Position.Y)
+		end
+		callback()
+	end))
+	if trackText then
+		registerText(button)
+	end
+	return button
+end
+
+local function makeTogglebutton(parent, name, text, position, size, index, onToggle, trackText)
+	local button = Instance.new("TextButton")
+	button.Name = name
+	button.Text = text
+	if position then
+		button.Position = position
+	end
+	button.Size = size
+	button.BackgroundColor3 = getButtonInactiveColor()
+	button.BorderSizePixel = 0
+	button.TextColor3 = getTextColor()
+	button.TextSize = 13
+	button.Font = Enum.Font.Gotham
+	button.AutoButtonColor = true
+	button.Active = true
+	button.ZIndex = 2
+	button.Parent = parent
+
+	local entry = {
+		button = button,
+		index = index,
+		trackText = trackText == true,
+	}
+	table.insert(UI.scriptToggleButtons, entry)
+
+	table.insert(State.connections.ui, button.Activated:Connect(function(inputObject)
+		if inputObject and inputObject.Position then
+			State.lastPointerPos = Vector2.new(inputObject.Position.X, inputObject.Position.Y)
+		end
+		if State.selectedScriptIndex == index then
+			State.selectedScriptIndex = nil
+		else
+			State.selectedScriptIndex = index
+		end
+		UI.refreshScriptToggleButtons()
+		if type(onToggle) == "function" then
+			onToggle(State.selectedScriptIndex == index, index)
+		end
+	end))
+
+	if trackText then
+		registerText(button)
+	end
+
+	return button
+end
+
+local function makeHeading(parent, name, text, position, size, layoutOrder)
+	local label = Instance.new("TextLabel")
+	label.Name = name
+	label.Text = text
+	if position then
+		label.Position = position
+	end
+	label.Size = size
+	label.BackgroundTransparency = 1
+	label.TextSize = 14
+	label.Font = Enum.Font.Gotham
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	if layoutOrder then
+		label.LayoutOrder = layoutOrder
+	end
+	label.ZIndex = 2
+	label.Parent = parent
+	registerText(label)
+	return label
+end
+
+function UI.refreshScriptToggleButtons()
+	local activeCol = getButtonActiveColor()
+	local inactiveCol = getButtonInactiveColor()
+	for _, entry in ipairs(UI.scriptToggleButtons) do
+		if entry.button and entry.button.Parent then
+			local isSelected = (State.selectedScriptIndex == entry.index)
+			entry.button.BackgroundColor3 = isSelected and activeCol or inactiveCol
+		end
+	end
+end
+
+function UI.showNoScriptWarning()
+	if not UI.refs.screenGui or not UI.refs.screenGui.Parent then
+		return
+	end
+
+	if UI.activeWarningBox and UI.activeWarningBox.Parent then
+		UI.activeWarningBox:Destroy()
+		UI.activeWarningBox = nil
+	end
+
+	local pos = State.lastPointerPos
+	local box = Instance.new("Frame")
+	box.Name = "NoScriptWarningBox"
+	box.Size = UDim2.fromOffset(230, 30)
+	box.Position = UDim2.fromOffset(pos.X + 12, pos.Y + 12)
+	box.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	box.BorderSizePixel = 1
+	box.BorderColor3 = Color3.fromRGB(180, 180, 180)
+	box.ZIndex = 100
+	box.Parent = UI.refs.screenGui
+	UI.activeWarningBox = box
+
+	local label = Instance.new("TextLabel")
+	label.Name = "WarningLabel"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = "Cannot run reanimate without a Script"
+	label.TextColor3 = Color3.fromRGB(20, 20, 20)
+	label.TextSize = 11
+	label.Font = Enum.Font.Gotham
+	label.ZIndex = 101
+	label.Parent = box
+
+	task.delay(2, function()
+		if box and box.Parent then
+			box:Destroy()
+		end
+		if UI.activeWarningBox == box then
+			UI.activeWarningBox = nil
+		end
+	end)
+end
+
+function UI.applyTextColor()
+	local color = getTextColor()
+	for _, obj in ipairs(UI.managedText) do
+		if obj and obj.Parent then
+			obj.TextColor3 = color
+		end
+	end
+end
+
+function UI.refreshButtons()
+	local activeCol = getButtonActiveColor()
+	local inactiveCol = getButtonInactiveColor()
+	local activeTab = UI.refs.activeTab or "Main"
+
+	if UI.refs.mainTabBtn and UI.refs.mainTabBtn.Parent then
+		UI.refs.mainTabBtn.BackgroundColor3 = (activeTab == "Main") and activeCol or inactiveCol
+	end
+	if UI.refs.scriptTabBtn and UI.refs.scriptTabBtn.Parent then
+		UI.refs.scriptTabBtn.BackgroundColor3 = (activeTab == "Script") and activeCol or inactiveCol
+	end
+	if UI.refs.settingTabBtn and UI.refs.settingTabBtn.Parent then
+		UI.refs.settingTabBtn.BackgroundColor3 = (activeTab == "Setting") and activeCol or inactiveCol
+	end
+	if UI.refs.closeBtn and UI.refs.closeBtn.Parent then
+		UI.refs.closeBtn.BackgroundColor3 = inactiveCol
+	end
+	if UI.refs.reanimateBtn and UI.refs.reanimateBtn.Parent then
+		UI.refs.reanimateBtn.Text = State.reanimated and "Off Reanimate" or "Reanimate"
+		UI.refs.reanimateBtn.BackgroundColor3 = State.reanimated and activeCol or inactiveCol
+	end
+
+	UI.refreshScriptToggleButtons()
+end
+
+function UI.syncLabelsAndSurfaces()
+	local labelMap = {
+		uiStyle = getActiveUIStyle().name,
+		mode = Config.ReanimateModes[State.selection.mode].name,
+		moveSource = Config.MoveSources[State.selection.moveSource].name,
+		trail = Config.TrailModes[State.selection.trail].name,
+		stayAfterRespawn = Config.StayAfterRespawnModes[State.selection.stayAfterRespawn].name,
+	}
+
+	for key, textValue in pairs(labelMap) do
+		local lbl = UI.labels[key]
+		if lbl and lbl.Parent then
+			lbl.Text = textValue
+		end
+	end
+
+	if UI.refs.outlineFrame then
+		UI.refs.outlineFrame.BackgroundColor3 = getCurrentOutlineColor()
+	end
+	if UI.refs.mainFrame then
+		UI.refs.mainFrame.BackgroundColor3 = getPanelColor()
+	end
+
+	UI.applyTextColor()
+	UI.refreshButtons()
+end
+
+function UI.rebindToNewPlayer()
+	playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui")
+	refreshControls()
+
+	if State.uiDestroyed or not UI.refs.screenGui then
+		return
+	end
+
+	if UI.refs.screenGui.Parent ~= playerGui then
+		UI.refs.screenGui.Parent = playerGui
+	end
+
+	if UI.refs.squareImage and UI.refs.squareImage.Parent then
+		local assetUri = State.cachedImageAsset or Assets.getAssetUri(Config.ImagePath)
+		if #assetUri > 0 then
+			State.cachedImageAsset = assetUri
+			UI.refs.squareImage.Image = assetUri
+		end
+	end
+
+	UI.syncLabelsAndSurfaces()
+end
+
+local function createSwitchBar(parent, spec, xOffset)
+	local bar = Instance.new("Frame")
+	bar.Name = spec.name .. "Frame"
+	bar.Size = UDim2.fromOffset(276, 38)
+	bar.Position = UDim2.fromOffset(xOffset, 0)
+	bar.BackgroundTransparency = 1
+	bar.ZIndex = 2
+	bar.Parent = parent
+
+	local btnWidth = 36
+	local displayWidth = 276 - (btnWidth * 2) - 8
+
+	makeButton(bar, "PrevBtn", "<", UDim2.fromOffset(0, 0), UDim2.fromOffset(btnWidth, 38), function()
+		spec.onStep(-1)
+	end, false)
+
+	local display = Instance.new("TextLabel")
+	display.Name = "DisplayBox"
+	display.Size = UDim2.fromOffset(displayWidth, 38)
+	display.Position = UDim2.fromOffset(btnWidth + 4, 0)
+	display.BackgroundColor3 = Color3.fromRGB(210, 210, 220)
+	display.BorderSizePixel = 0
+	display.Text = spec.getText()
+	display.TextColor3 = Color3.fromRGB(30, 30, 35)
+	display.TextSize = 11
+	display.Font = Enum.Font.Gotham
+	display.ZIndex = 2
+	display.Parent = bar
+
+	UI.labels[spec.labelKey] = display
+
+	makeButton(bar, "NextBtn", ">", UDim2.fromOffset(btnWidth + displayWidth + 8, 0), UDim2.fromOffset(btnWidth, 38), function()
+		spec.onStep(1)
+	end, false)
+end
+
+local function populateSwitchSection(parent, specs)
+	for _, child in ipairs(parent:GetChildren()) do
+		if child:IsA("GuiObject") or child:IsA("UILayout") then
+			child:Destroy()
+		end
+	end
+
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Vertical
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, 10)
+	layout.Parent = parent
+
+	for i = 1, #specs, 2 do
+		local rowIndex = math.floor((i - 1) / 2) + 1
+		local row = Instance.new("Frame")
+		row.Name = "Row_" .. rowIndex
+		row.Size = UDim2.fromOffset(568, 38)
+		row.BackgroundTransparency = 1
+		row.LayoutOrder = rowIndex
+		row.ZIndex = 2
+		row.Parent = parent
+
+		if specs[i] then
+			createSwitchBar(row, specs[i], 0)
+		end
+		if specs[i + 1] then
+			createSwitchBar(row, specs[i + 1], 292)
+		end
+	end
+end
+
+local function bindDragging(frame)
+	local dragging = false
+	local dragInput = nil
+	local dragStart = nil
+	local startPos = nil
+
+	table.insert(State.connections.ui, frame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			State.lastPointerPos = Vector2.new(input.Position.X, input.Position.Y)
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+
+			local endedConn
+			endedConn = input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+					if endedConn then endedConn:Disconnect() end
+				end
+			end)
+		end
+	end))
+
+	table.insert(State.connections.ui, frame.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			State.lastPointerPos = Vector2.new(input.Position.X, input.Position.Y)
+			dragInput = input
+		end
+	end))
+
+	table.insert(State.connections.ui, UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			local delta = input.Position - dragStart
+			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end))
+end
+
+function UI.destroy()
+	if State.uiDestroyed then return end
+	State.uiDestroyed = true
+
+	if State.reanimated then
+		Reanimate.stop()
+	end
+
+	disconnectSingle("uiHB")
+	disconnectSingle("moveRender")
+	disconnectList(State.connections.ui)
+	table.clear(UI.managedText)
+	table.clear(UI.labels)
+	table.clear(UI.scriptToggleButtons)
+
+	if UI.activeWarningBox and UI.activeWarningBox.Parent then
+		UI.activeWarningBox:Destroy()
+		UI.activeWarningBox = nil
+	end
+
+	if UI.refs.screenGui and UI.refs.screenGui.Parent then
+		UI.refs.screenGui:Destroy()
+	end
+	table.clear(UI.refs)
+end
+
+function UI.build()
+	if State.uiDestroyed or UI.refs.screenGui then return end
+	playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui")
+	table.clear(UI.scriptToggleButtons)
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = Config.GuiName
+	screenGui.ResetOnSpawn = false
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+	screenGui.Parent = playerGui
+	UI.refs.screenGui = screenGui
+
+	local trailContainer = Instance.new("Frame")
+	trailContainer.Name = "TrailContainer"
+	trailContainer.Size = UDim2.fromScale(1, 1)
+	trailContainer.BackgroundTransparency = 1
+	trailContainer.BorderSizePixel = 0
+	trailContainer.ZIndex = 1
+	trailContainer.Parent = screenGui
+	UI.refs.trailContainer = trailContainer
+
+	local wrapper = Instance.new("Frame")
+	wrapper.Name = "WrapperFrame"
+	wrapper.Size = UDim2.fromOffset(606, 316)
+	wrapper.Position = UDim2.fromScale(0.5, 0.5)
+	wrapper.AnchorPoint = Vector2.new(0.5, 0.5)
+	wrapper.BackgroundTransparency = 1
+	wrapper.BorderSizePixel = 0
+	wrapper.Active = true
+	wrapper.Parent = screenGui
+	UI.refs.wrapper = wrapper
+
+	local outlineFrame = Instance.new("Frame")
+	outlineFrame.Name = "OutlineFrame"
+	outlineFrame.Size = UDim2.fromScale(1, 1)
+	outlineFrame.BackgroundColor3 = getCurrentOutlineColor()
+	outlineFrame.BorderSizePixel = 0
+	outlineFrame.ZIndex = 1
+	outlineFrame.Parent = wrapper
+	UI.refs.outlineFrame = outlineFrame
+
+	local mainFrame = Instance.new("Frame")
+	mainFrame.Name = "MainFrame"
+	mainFrame.Size = UDim2.new(1, -6, 1, -6)
+	mainFrame.Position = UDim2.fromOffset(3, 3)
+	mainFrame.BackgroundColor3 = getPanelColor()
+	mainFrame.BorderSizePixel = 0
+	mainFrame.ZIndex = 2
+	mainFrame.Parent = wrapper
+	UI.refs.mainFrame = mainFrame
+
+	local titleBar = Instance.new("TextLabel")
+	titleBar.Name = "TitleBar"
+	titleBar.Size = UDim2.fromOffset(190, 34)
+	titleBar.Position = UDim2.fromOffset(8, 6)
+	titleBar.BackgroundTransparency = 1
+	titleBar.Text = Config.GuiName
+	titleBar.TextSize = 16
+	titleBar.Font = Enum.Font.Gotham
+	titleBar.TextXAlignment = Enum.TextXAlignment.Left
+	titleBar.Active = true
+	titleBar.ZIndex = 10
+	titleBar.Parent = mainFrame
+	registerText(titleBar)
+
+	local closeBtn = makeButton(mainFrame, "CloseButton", "X", UDim2.fromOffset(560, 8), UDim2.fromOffset(32, 26), function()
+		UI.destroy()
+	end, false)
+	closeBtn.ZIndex = 10
+	UI.refs.closeBtn = closeBtn
+
+	local tabWidth, tabHeight = 76, 26
+	local tabStartX = 560 - (tabWidth * 3) - 12
+	local tabStartY = 8
+	UI.refs.activeTab = "Main"
+
+	local mainTab = Instance.new("Frame")
+	mainTab.Name = "MainTabFrame"
+	mainTab.Size = UDim2.new(1, 0, 1, -45)
+	mainTab.Position = UDim2.fromOffset(0, 45)
+	mainTab.BackgroundTransparency = 1
+	mainTab.Visible = true
+	mainTab.ZIndex = 2
+	mainTab.Parent = mainFrame
+	UI.refs.mainTab = mainTab
+
+	local scriptTab = Instance.new("Frame")
+	scriptTab.Name = "ScriptTabFrame"
+	scriptTab.Size = UDim2.new(1, 0, 1, -45)
+	scriptTab.Position = UDim2.fromOffset(0, 45)
+	scriptTab.BackgroundTransparency = 1
+	scriptTab.Visible = false
+	scriptTab.ClipsDescendants = true
+	scriptTab.ZIndex = 2
+	scriptTab.Parent = mainFrame
+	UI.refs.scriptTab = scriptTab
+
+	local settingTab = Instance.new("Frame")
+	settingTab.Name = "SettingTabFrame"
+	settingTab.Size = UDim2.new(1, 0, 1, -45)
+	settingTab.Position = UDim2.fromOffset(0, 45)
+	settingTab.BackgroundTransparency = 1
+	settingTab.Visible = false
+	settingTab.ClipsDescendants = true
+	settingTab.ZIndex = 2
+	settingTab.Parent = mainFrame
+	UI.refs.settingTab = settingTab
+
+	local mainTabBtn = makeButton(mainFrame, "MainTabBtn", "Main", UDim2.fromOffset(tabStartX, tabStartY), UDim2.fromOffset(tabWidth, tabHeight), function()
+		UI.refs.activeTab = "Main"
+		mainTab.Visible = true
+		scriptTab.Visible = false
+		settingTab.Visible = false
+		UI.refreshButtons()
+	end, true)
+	mainTabBtn.ZIndex = 10
+	UI.refs.mainTabBtn = mainTabBtn
+
+	local scriptTabBtn = makeButton(mainFrame, "ScriptTabBtn", "Script", UDim2.fromOffset(tabStartX + tabWidth + 4, tabStartY), UDim2.fromOffset(tabWidth, tabHeight), function()
+		UI.refs.activeTab = "Script"
+		mainTab.Visible = false
+		scriptTab.Visible = true
+		settingTab.Visible = false
+		UI.refreshButtons()
+	end, true)
+	scriptTabBtn.ZIndex = 10
+	UI.refs.scriptTabBtn = scriptTabBtn
+
+	local settingTabBtn = makeButton(mainFrame, "SettingTabBtn", "Setting", UDim2.fromOffset(tabStartX + (tabWidth + 4) * 2, tabStartY), UDim2.fromOffset(tabWidth, tabHeight), function()
+		UI.refs.activeTab = "Setting"
+		mainTab.Visible = false
+		scriptTab.Visible = false
+		settingTab.Visible = true
+		UI.refreshButtons()
+	end, true)
+	settingTabBtn.ZIndex = 10
+	UI.refs.settingTabBtn = settingTabBtn
+
+	UI.refs.reanimateBtn = makeButton(mainTab, "ReanimateToggle", "Reanimate", UDim2.fromOffset(8, 12), UDim2.fromOffset(284, 38), function()
+		Reanimate.toggle()
+	end, true)
+
+	makeHeading(mainTab, "ChangeLogHeading", "Change log:", UDim2.fromOffset(8, 60), UDim2.fromOffset(284, 22))
+
+	local logScroll = Instance.new("ScrollingFrame")
+	logScroll.Name = "ChangeLogScrollingFrame"
+	logScroll.Size = UDim2.fromOffset(284, 160)
+	logScroll.Position = UDim2.fromOffset(8, 86)
+	logScroll.BackgroundColor3 = Color3.fromRGB(35, 38, 48)
+	logScroll.BorderSizePixel = 0
+	logScroll.CanvasSize = UDim2.new()
+	logScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	logScroll.ScrollBarThickness = 4
+	logScroll.ZIndex = 2
+	logScroll.Parent = mainTab
+
+	local logText = Instance.new("TextLabel")
+	logText.Name = "LogText"
+	logText.Size = UDim2.new(1, -8, 0, 0)
+	logText.Position = UDim2.fromOffset(4, 4)
+	logText.AutomaticSize = Enum.AutomaticSize.Y
+	logText.BackgroundTransparency = 1
+	logText.TextSize = 12
+	logText.Font = Enum.Font.Code
+	logText.Text = Assets.loadChangelog()
+	logText.TextXAlignment = Enum.TextXAlignment.Left
+	logText.TextYAlignment = Enum.TextYAlignment.Top
+	logText.TextWrapped = true
+	logText.ZIndex = 2
+	logText.Parent = logScroll
+	registerText(logText)
+
+	local imageContainer = Instance.new("Frame")
+	imageContainer.Name = "ImageContainer"
+	imageContainer.Size = UDim2.fromOffset(268, 234)
+	imageContainer.Position = UDim2.fromOffset(316, 12)
+	imageContainer.BackgroundColor3 = Color3.fromRGB(50, 50, 100)
+	imageContainer.BorderSizePixel = 0
+	imageContainer.ClipsDescendants = true
+	imageContainer.ZIndex = 2
+	imageContainer.Parent = mainTab
+
+	local squareImage = Instance.new("ImageLabel")
+	squareImage.Name = "SquareImage"
+	squareImage.Size = UDim2.fromScale(1.15, 1.15)
+	squareImage.Position = UDim2.fromScale(0.5, 0.5)
+	squareImage.AnchorPoint = Vector2.new(0.5, 0.5)
+	squareImage.BackgroundTransparency = 1
+	squareImage.ScaleType = Enum.ScaleType.Fit
+	squareImage.Image = State.cachedImageAsset or Assets.getAssetUri(Config.ImagePath)
+	squareImage.ZIndex = 3
+	squareImage.Parent = imageContainer
+	UI.refs.squareImage = squareImage
+
+	task.delay(0.5, function()
+		if squareImage and squareImage.Parent and not squareImage.IsLoaded then
+			local freshUri = Assets.getAssetUri(Config.ImagePath)
+			if #freshUri > 0 then
+				State.cachedImageAsset = freshUri
+				squareImage.Image = freshUri
+			end
+		end
+	end)
+
+	local scriptScroll = Instance.new("ScrollingFrame")
+	scriptScroll.Name = "ScriptListScrollingFrame"
+	scriptScroll.Size = UDim2.new(1, -16, 1, -10)
+	scriptScroll.Position = UDim2.fromOffset(8, 10)
+	scriptScroll.BackgroundTransparency = 1
+	scriptScroll.BorderSizePixel = 0
+	scriptScroll.ScrollBarThickness = 4
+	scriptScroll.CanvasSize = UDim2.new()
+	scriptScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scriptScroll.ClipsDescendants = true
+	scriptScroll.ZIndex = 2
+	scriptScroll.Parent = scriptTab
+
+	local scriptListLayout = Instance.new("UIListLayout")
+	scriptListLayout.FillDirection = Enum.FillDirection.Vertical
+	scriptListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	scriptListLayout.Padding = UDim.new(0, 10)
+	scriptListLayout.Parent = scriptScroll
+
+	for idx, url in ipairs(Config.ScriptUrls) do
+		local title = formatScriptTitleFromUrl(url)
+		local row = Instance.new("Frame")
+		row.Name = "ScriptRow_" .. idx
+		row.Size = UDim2.fromOffset(568, 38)
+		row.BackgroundTransparency = 1
+		row.LayoutOrder = idx
+		row.ZIndex = 2
+		row.Parent = scriptScroll
+
+		makeTogglebutton(
+			row,
+			"ScriptToggle_" .. idx,
+			title,
+			UDim2.fromOffset(0, 0),
+			UDim2.fromOffset(568, 38),
+			idx,
+			nil,
+			true
+		)
+	end
+
+	local settingsScroll = Instance.new("ScrollingFrame")
+	settingsScroll.Name = "UIAdjustment"
+	settingsScroll.Size = UDim2.new(1, -16, 1, -10)
+	settingsScroll.Position = UDim2.fromOffset(8, 10)
+	settingsScroll.BackgroundTransparency = 1
+	settingsScroll.BorderSizePixel = 0
+	settingsScroll.ScrollBarThickness = 4
+	settingsScroll.CanvasSize = UDim2.new()
+	settingsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	settingsScroll.ClipsDescendants = true
+	settingsScroll.ZIndex = 2
+	settingsScroll.Parent = settingTab
+
+	local verticalLayout = Instance.new("UIListLayout")
+	verticalLayout.FillDirection = Enum.FillDirection.Vertical
+	verticalLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	verticalLayout.Padding = UDim.new(0, 14)
+	verticalLayout.Parent = settingsScroll
+
+	local function makeSectionContainer(name, headingText, order)
+		makeHeading(settingsScroll, name .. "Heading", headingText, nil, UDim2.fromOffset(568, 22), order)
+		local container = Instance.new("Frame")
+		container.Name = name .. "Container"
+		container.Size = UDim2.fromOffset(568, 0)
+		container.AutomaticSize = Enum.AutomaticSize.Y
+		container.BackgroundTransparency = 1
+		container.LayoutOrder = order + 1
+		container.ZIndex = 2
+		container.Parent = settingsScroll
+		return container
+	end
+
+	local reanimateContainer = makeSectionContainer("ReanimateSetting", "Reanimate Setting", 1)
+	local uiContainer = makeSectionContainer("UISetting", "UI Setting", 3)
+
+	populateSwitchSection(reanimateContainer, {
+		{
+			name = "ModeSwitch",
+			labelKey = "mode",
+			getText = function() return Config.ReanimateModes[State.selection.mode].name end,
+			onStep = function(d)
+				State.selection.mode = cycleIndex(State.selection.mode, #Config.ReanimateModes, d)
+				UI.syncLabelsAndSurfaces()
+			end,
+		},
+		{
+			name = "MoveSourceSwitch",
+			labelKey = "moveSource",
+			getText = function() return Config.MoveSources[State.selection.moveSource].name end,
+			onStep = function(d)
+				State.selection.moveSource = cycleIndex(State.selection.moveSource, #Config.MoveSources, d)
+				UI.syncLabelsAndSurfaces()
+			end,
+		},
+	})
+
+	populateSwitchSection(uiContainer, {
+		{
+			name = "TrailSwitch",
+			labelKey = "trail",
+			getText = function() return Config.TrailModes[State.selection.trail].name end,
+			onStep = function(d)
+				State.selection.trail = cycleIndex(State.selection.trail, #Config.TrailModes, d)
+				UI.syncLabelsAndSurfaces()
+			end,
+		},
+		{
+			name = "UIStyleSwitch",
+			labelKey = "uiStyle",
+			getText = function() return getActiveUIStyle().name end,
+			onStep = function(d)
+				State.selection.uiStyle = cycleIndex(State.selection.uiStyle, #Config.UIStyles, d)
+				UI.syncLabelsAndSurfaces()
+			end,
+		},
+		{
+			name = "StayAfterRespawnSwitch",
+			labelKey = "stayAfterRespawn",
+			getText = function() return Config.StayAfterRespawnModes[State.selection.stayAfterRespawn].name end,
+			onStep = function(d)
+				State.selection.stayAfterRespawn = cycleIndex(State.selection.stayAfterRespawn, #Config.StayAfterRespawnModes, d)
+				UI.syncLabelsAndSurfaces()
+			end,
+		},
+	})
+
+	UI.syncLabelsAndSurfaces()
+	bindDragging(wrapper)
+
+	State.connections.moveRender = RunService.RenderStepped:Connect(function()
+		if not State.reanimated or not State.cloneHumanoid or not State.cloneHumanoid.Parent then return end
+		local moveSource = Config.MoveSources[State.selection.moveSource]
+		local moveVec = Vector3.zero
+		if moveSource and moveSource.key == "cframe" then
+			moveVec = getCFrameMoveVector()
+		else
+			moveVec = controls and controls:GetMoveVector() or Vector3.zero
+		end
+		State.cloneHumanoid:Move(moveVec, true)
+	end)
+
+	local trailTimer = 0
+	State.connections.uiHB = RunService.Heartbeat:Connect(function(dt)
+		if State.uiDestroyed or not wrapper or not wrapper.Parent then return end
+
+		local activeStyle = getActiveUIStyle()
+		if activeStyle.key == "rgb" then
+			State.rgbClock += dt
+			if UI.refs.outlineFrame then
+				UI.refs.outlineFrame.BackgroundColor3 = getCurrentOutlineColor()
+			end
+			UI.refreshButtons()
+		end
+
+		local trailName = Config.TrailModes[State.selection.trail].name
+		if trailName == "Effect: None" then
+			trailTimer = 0
+			return
+		end
+
+		trailTimer += dt
+		if trailTimer < 0.08 then return end
+		trailTimer = 0
+
+		local ghost = Instance.new("Frame")
+		ghost.Size = wrapper.Size
+		ghost.Position = wrapper.Position
+		ghost.AnchorPoint = wrapper.AnchorPoint
+		ghost.Rotation = wrapper.Rotation
+		ghost.BackgroundTransparency = 1
+		ghost.BorderSizePixel = 0
+		ghost.ZIndex = 1
+		ghost.Parent = trailContainer
+
+		local ghostOutline = Instance.new("Frame")
+		ghostOutline.Size = UDim2.fromScale(1, 1)
+		ghostOutline.BackgroundColor3 = getCurrentOutlineColor()
+		ghostOutline.BackgroundTransparency = 0.5
+		ghostOutline.BorderSizePixel = 0
+		ghostOutline.Parent = ghost
+
+		local targetPos = (trailName == "Effect: Running")
+			and UDim2.new(ghost.Position.X.Scale, ghost.Position.X.Offset - 70, ghost.Position.Y.Scale, ghost.Position.Y.Offset)
+			or ghost.Position
+
+		TweenService:Create(ghost, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = targetPos }):Play()
+		TweenService:Create(ghostOutline, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+
+		task.delay(0.8, function()
+			if ghost and ghost.Parent then
+				ghost:Destroy()
+			end
+		end)
+	end)
+
+	table.insert(State.connections.ui, UserInputService.JumpRequest:Connect(function()
+		if not State.reanimated or not State.cloneRootPart or not State.cloneRootPart.Parent then return end
+		local jumpPower = (State.cloneHumanoid and State.cloneHumanoid.JumpPower) or 50
+		local currentVel = State.cloneRootPart.AssemblyLinearVelocity
+		State.cloneRootPart.AssemblyLinearVelocity = Vector3.new(currentVel.X, math.max(jumpPower, 35), currentVel.Z)
+	end))
+end
+
+local function resetOldCharacterReferences()
+	disconnectList(State.connections.character)
+	State.character = nil
+	State.humanoid = nil
+	State.rootPart = nil
+	State.animateScript = nil
+	State.savedRig.autoRotate = nil
+	State.savedRig.platformStand = nil
+	State.savedRig.walkSpeed = nil
+	State.savedRig.jumpPower = nil
+	State.savedRig.jumpHeight = nil
+	State.savedRig.useJumpPower = nil
+	State.savedRig.animateDisabled = nil
+	table.clear(State.savedRig.motors)
+	table.clear(State.savedRig.collisions)
+	table.clear(State.savedRig.massless)
+	table.clear(State.savedRig.transparencies)
+end
+
+local function setupCharacter(newChar)
+	resetOldCharacterReferences()
+
+	State.character = newChar
+	State.humanoid = newChar:WaitForChild("Humanoid")
+	State.rootPart = newChar:WaitForChild("HumanoidRootPart")
+
+	if isStayAfterRespawnEnabled() and not State.uiDestroyed then
+		UI.rebindToNewPlayer()
+	end
+
+	table.insert(State.connections.character, State.humanoid.Died:Connect(function()
+		if State.reanimated then
+			Reanimate.restoreCharacter()
+		else
+			setAnimateDisabled(false)
+			Reanimate.clearObjects()
+		end
+
+		if isStayAfterRespawnEnabled() then
+			resetOldCharacterReferences()
+			UI.refreshButtons()
+		else
+			UI.destroy()
+			resetOldCharacterReferences()
+		end
+	end))
+end
+
+player.CharacterAdded:Connect(function(newChar)
+	State.reanimated = false
+	setupCharacter(newChar)
+end)
+
+player.CharacterRemoving:Connect(function(removingChar)
+	if State.character and removingChar ~= State.character then return end
+
+	if State.reanimated then
+		Reanimate.restoreCharacter()
+	else
+		setAnimateDisabled(false)
+		Reanimate.clearObjects()
+	end
+
+	if isStayAfterRespawnEnabled() then
+		resetOldCharacterReferences()
+		UI.refreshButtons()
+	else
+		UI.destroy()
+		resetOldCharacterReferences()
+	end
+end)
+
+if player.Character then
+	setupCharacter(player.Character)
+end
+
+task.spawn(runStartupFlow)
